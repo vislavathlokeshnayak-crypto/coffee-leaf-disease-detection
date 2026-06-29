@@ -1,0 +1,181 @@
+import os
+import cv2
+import joblib
+import warnings
+import numpy as np
+import pandas as pd
+import seaborn as sns
+import matplotlib.pyplot as plt
+
+from skimage.transform import resize
+from skimage.io import imread
+
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import accuracy_score, precision_score, recall_score
+from sklearn.metrics import f1_score, classification_report, confusion_matrix
+from sklearn.naive_bayes import GaussianNB
+from sklearn.svm import SVC
+
+warnings.filterwarnings('ignore')
+
+# -------------------------------
+# Dataset Path (FIXED - single line)
+# -------------------------------
+path = r"C:\Users\ASUS\OneDrive\Desktop\lokesh nayak\coffee leaf dataset"
+
+model_folder = "model"
+os.makedirs(model_folder, exist_ok=True)
+
+categories = [d for d in os.listdir(path) if os.path.isdir(os.path.join(path, d))]
+
+X_file = os.path.join(model_folder, "X.npy")
+Y_file = os.path.join(model_folder, "Y.npy")
+
+# -------------------------------
+# Load dataset if already saved
+# -------------------------------
+if os.path.exists(X_file) and os.path.exists(Y_file):
+    X = np.load(X_file)
+    Y = np.load(Y_file)
+    print("X and Y arrays loaded successfully.")
+else:
+    X = []
+    Y = []
+
+    for root, dirs, files in os.walk(path):
+        for file in files:
+            if file != 'Thumbs.db':
+                name = os.path.basename(root)
+
+                if name in categories:
+                    img_path = os.path.join(root, file)
+                    img_array = cv2.imread(img_path)
+
+                    if img_array is not None:
+                        img_resized = resize(img_array, (64, 64, 3))
+                        X.append(img_resized.flatten())
+                        Y.append(categories.index(name))
+
+    X = np.array(X)
+    Y = np.array(Y)
+
+    np.save(X_file, X)
+    np.save(Y_file, Y)
+
+# -------------------------------
+# Data Visualization
+# -------------------------------
+df = pd.DataFrame(X)
+df['Labels'] = Y
+
+sns.countplot(x=Y)
+plt.title("Class Distribution")
+plt.show()
+
+# -------------------------------
+# Train-Test Split
+# -------------------------------
+x_train, x_test, y_train, y_test = train_test_split(
+    X, Y, test_size=0.1, random_state=0
+)
+
+# -------------------------------
+# Metrics Function (FIXED)
+# -------------------------------
+accuracy = []
+precision = []
+recall = []
+fscore = []
+labels = categories
+
+def calculateMetrics(algorithm, predict, testY):
+    testY = testY.astype('int')
+    predict = predict.astype('int')
+
+    p = precision_score(testY, predict, average='macro') * 100
+    r = recall_score(testY, predict, average='macro') * 100
+    f = f1_score(testY, predict, average='macro') * 100
+    a = accuracy_score(testY, predict) * 100
+
+    accuracy.append(a)
+    precision.append(p)
+    recall.append(r)
+    fscore.append(f)
+
+    print(f"{algorithm} Accuracy : {a:.2f}")
+    print(f"{algorithm} Precision : {p:.2f}")
+    print(f"{algorithm} Recall : {r:.2f}")
+    print(f"{algorithm} F1-Score : {f:.2f}")
+
+    report = classification_report(testY, predict, target_names=labels)
+    print("\n", algorithm, "Classification Report\n", report)
+
+    conf_matrix = confusion_matrix(testY, predict)
+
+    plt.figure(figsize=(5,5))
+    sns.heatmap(conf_matrix,
+                xticklabels=labels,
+                yticklabels=labels,
+                annot=True,
+                cmap="Blues",
+                fmt="g")
+    plt.title(f"{algorithm} Confusion Matrix")
+    plt.ylabel("True Class")
+    plt.xlabel("Predicted Class")
+    plt.show()
+
+# -------------------------------
+# NAIVE BAYES
+# -------------------------------
+nb_model_path = os.path.join(model_folder, 'naive_bayes.pkl')
+
+if os.path.exists(nb_model_path):
+    naive_bayes = joblib.load(nb_model_path)
+    print("Loaded saved Naive Bayes model.")
+else:
+    naive_bayes = GaussianNB()
+    naive_bayes.fit(x_train, y_train)
+    joblib.dump(naive_bayes, nb_model_path)
+    print("Naive Bayes trained and saved.")
+
+predict_nb = naive_bayes.predict(x_test)
+calculateMetrics("Naive Bayes", predict_nb, y_test)
+
+# -------------------------------
+# SVM CLASSIFIER
+# -------------------------------
+svm_model_path = os.path.join(model_folder, 'svm_classifier.pkl')
+
+if os.path.exists(svm_model_path):
+    svm_classifier = joblib.load(svm_model_path)
+    print("Loaded saved SVM model.")
+else:
+    svm_classifier = SVC(probability=True, random_state=42)
+    svm_classifier.fit(x_train, y_train)
+    joblib.dump(svm_classifier, svm_model_path)
+    print("SVM trained and saved.")
+
+predict_svm = svm_classifier.predict(x_test)
+calculateMetrics("SVM Classifier", predict_svm, y_test)
+
+# -------------------------------
+# Test Single Image Prediction
+# -------------------------------
+test_image_path = r"C:\Users\ASUS\OneDrive\Desktop\lokesh nayak\coffee leaf dataset\coffee___rust\C11P21H2.jpg"
+
+img = imread(test_image_path)
+img_resize = resize(img, (64, 64, 3))
+img_preprocessed = [img_resize.flatten()]
+
+output_number = svm_classifier.predict(img_preprocessed)[0]
+output_name = categories[output_number]
+
+plt.imshow(img)
+plt.text(10, 20,
+         f'Predicted: {output_name}',
+         color='white',
+         fontsize=12,
+         weight='bold',
+         backgroundcolor='black')
+plt.axis('off')
+plt.show()
